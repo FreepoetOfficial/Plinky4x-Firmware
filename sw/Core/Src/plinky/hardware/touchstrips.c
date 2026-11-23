@@ -3,12 +3,11 @@
 #include "leds.h"
 #include "memory.h"
 #include "sensor_defs.h"
+#include "touch_tuning.h"
 #include "synth/audio.h"
 #include "ui/pad_actions.h"
 
 extern TSC_HandleTypeDef htsc;
-
-#define TOUCH_THRESHOLD 1000
 
 static TouchCalibData touch_calib_data[NUM_TOUCH_READINGS];
 
@@ -19,9 +18,19 @@ TouchCalibData* touch_calib_ptr(void) {
 u8 touch_frame = 0; // frame counter for touch reading loop
 
 static Touch touches[NUM_TOUCHSTRIPS][NUM_TOUCH_FRAMES]; // the touches
-static u16 sensor_val[2 * NUM_TOUCH_READINGS];           // current value (range 0 - 65027)
+static u16 sensor_val[2 * NUM_TOUCH_READINGS];           // current filtered value (range 0 - 65027)
 static u16 sensor_min[2 * NUM_TOUCH_READINGS];           // lifetime low
 static u16 sensor_max[2 * NUM_TOUCH_READINGS];           // lifetime high
+static u16 sensor_base[2 * NUM_TOUCH_READINGS];          // no-touch level
+static u32 sensor_base_fp[2 * NUM_TOUCH_READINGS];       // no-touch level, 16.16 fixed point
+static u32 sensor_smooth_fp[2 * NUM_TOUCH_READINGS];     // low-passed value, 16.16 fixed point
+static u16 sensor_hist[2 * NUM_TOUCH_READINGS][2];       // previous two raw values for the median filter
+static u8 sensor_num_reads[2 * NUM_TOUCH_READINGS];      // saturating count of readings, for filter warm-up
+static u8 baseline_init_frames = TOUCH_BASELINE_INIT_FRAMES; // frames left in which all phases get read
+
+static bool touch_on[NUM_TOUCHSTRIPS];     // debounced touch state, with hysteresis
+static u8 touch_on_count[NUM_TOUCHSTRIPS]; // consecutive readings above TOUCH_PRES_ON
+static s32 touch_pos_fp[NUM_TOUCHSTRIPS];  // smoothed position, << 8
 
 static bool tsc_started = false;
 static u8 read_this_frame = 0; // has touch (0 - 7) been read this touch_frame? bitmask
@@ -34,8 +43,10 @@ static u8 read_this_frame = 0; // has touch (0 - 7) been read this touch_frame? 
 #define B_MIN(reading_id) (sensor_min[reading_id * 2 + 1])
 #define A_MAX(reading_id) (sensor_max[reading_id * 2])
 #define B_MAX(reading_id) (sensor_max[reading_id * 2 + 1])
-#define A_DIFF(reading_id) (A_VAL(reading_id) - A_MIN(reading_id))
-#define B_DIFF(reading_id) (B_VAL(reading_id) - B_MIN(reading_id))
+#define A_BASE(reading_id) (sensor_base[reading_id * 2])
+#define B_BASE(reading_id) (sensor_base[reading_id * 2 + 1])
+#define A_DIFF(reading_id) maxi(A_VAL(reading_id) - A_BASE(reading_id), 0)
+#define B_DIFF(reading_id) maxi(B_VAL(reading_id) - B_BASE(reading_id), 0)
 #define IS_TOUCH(reading_id) (A_DIFF(reading_id) + B_DIFF(reading_id) > TOUCH_THRESHOLD)
 
 static void setup_tsc(u8 read_phase) {
@@ -51,6 +62,10 @@ void init_touchstrips(void) {
 	memset(sensor_val, 0, sizeof(sensor_val));
 	memset(sensor_min, -1, sizeof(sensor_min));
 	memset(sensor_max, 0, sizeof(sensor_max));
+	memset(sensor_base, -1, sizeof(sensor_base));
+	memset(sensor_base_fp, -1, sizeof(sensor_base_fp));
+	memset(sensor_num_reads, 0, sizeof(sensor_num_reads));
+	baseline_init_frames = TOUCH_BASELINE_INIT_FRAMES;
 	memset(touch_calib_data, 0, sizeof(touch_calib_data));
 	setup_tsc(0);
 }
@@ -59,7 +74,16 @@ void init_touchstrips(void) {
 
 // sensor position: ratio between a and b values mapped to [-4096 .. 4095]
 static s16 sensor_reading_position(u8 reading_id) {
-	return ((B_VAL(reading_id) - A_VAL(reading_id)) << 12) / (A_VAL(reading_id) + B_VAL(reading_id) + 1);
+#if TOUCH_POS_FROM_DIFF
+	// use only the part of the signal caused by the finger, the parasitic capacitance of the long electrodes would
+	// otherwise compress the ratio into a small range
+	s32 a = A_DIFF(reading_id);
+	s32 b = B_DIFF(reading_id);
+#else
+	s32 a = A_VAL(reading_id);
+	s32 b = B_VAL(reading_id);
+#endif
+	return ((b - a) << 12) / (a + b + 1);
 }
 
 // sensor pressure: sensor values added (normalized for noise floor)
@@ -77,6 +101,68 @@ static Touch* get_touch(u8 touch_id) {
 
 Touch* get_touch_prev(u8 touch_id, u8 frames_back) {
 	return &touches[touch_id][(touch_frame - frames_back + NUM_TOUCH_FRAMES) & 7];
+}
+
+// == FILTERING == //
+
+static u16 median3(u16 a, u16 b, u16 c) {
+	if (a > b) {
+		u16 t = a;
+		a = b;
+		b = t;
+	}
+	return c < a ? a : (c > b ? b : c);
+}
+
+// filter a new raw reading and update the baseline of this sensor, returns the filtered value
+static u16 filter_sensor(u8 sensor_id, u16 raw) {
+	u8 n = sensor_num_reads[sensor_id];
+	if (n < 255)
+		sensor_num_reads[sensor_id] = n + 1;
+
+	// spike removal
+	u16 x = raw;
+#if TOUCH_MEDIAN_FILTER
+	if (n >= 2)
+		x = median3(raw, sensor_hist[sensor_id][0], sensor_hist[sensor_id][1]);
+	sensor_hist[sensor_id][1] = sensor_hist[sensor_id][0];
+	sensor_hist[sensor_id][0] = raw;
+#endif
+
+	// adaptive low-pass
+	if (n == 0)
+		sensor_smooth_fp[sensor_id] = (u32)x << 16;
+	else {
+		s32 delta = (s32)x - (s32)(sensor_smooth_fp[sensor_id] >> 16);
+		u8 shift = abs(delta) > TOUCH_SMOOTH_FAST_BAND ? TOUCH_SMOOTH_FAST_SHIFT : TOUCH_SMOOTH_SLOW_SHIFT;
+		s64 diff_fp = ((s64)x << 16) - (s64)sensor_smooth_fp[sensor_id];
+		sensor_smooth_fp[sensor_id] += (s32)(diff_fp >> shift);
+	}
+	u16 value = sensor_smooth_fp[sensor_id] >> 16;
+
+	// baseline
+	u32 value_fp = (u32)value << 16;
+	if (baseline_init_frames) {
+		// learning phase: average of the filtered values, nobody should be touching yet
+		if (sensor_base_fp[sensor_id] == 0xffffffff)
+			sensor_base_fp[sensor_id] = value_fp;
+		else
+			sensor_base_fp[sensor_id] += ((s32)value_fp - (s32)sensor_base_fp[sensor_id]) >> TOUCH_BASELINE_INIT_SHIFT;
+	}
+	else if (value_fp < sensor_base_fp[sensor_id]) {
+		// below baseline: follow down
+		sensor_base_fp[sensor_id] -= (sensor_base_fp[sensor_id] - value_fp) >> TOUCH_BASELINE_DOWN_SHIFT;
+	}
+	else {
+		// above baseline: follow up slowly, only when there is no finger on or near this strip
+		u8 touch_id = (sensor_id >> 1) % NUM_TOUCHSTRIPS;
+		bool near = value > (sensor_base_fp[sensor_id] >> 16) + TOUCH_BASELINE_FREEZE_BAND;
+		if (!touch_on[touch_id] && !near)
+			sensor_base_fp[sensor_id] += (value_fp - sensor_base_fp[sensor_id]) >> TOUCH_BASELINE_UP_SHIFT;
+	}
+	sensor_base[sensor_id] = sensor_base_fp[sensor_id] >> 16;
+
+	return value;
 }
 
 // == MAIN == //
@@ -148,11 +234,37 @@ static void process_reading(u8 reading_id) {
 		calib_pres = ((raw_pres - TOUCH_THRESHOLD) << 11) / (32767 - TOUCH_THRESHOLD);
 	}
 
+	// touch state with debounce and hysteresis, so pressure hovering around the threshold doesn't toggle the touch
+	bool was_on = touch_on[touch_id];
+	if (!was_on) {
+		if (calib_pres > TOUCH_PRES_ON) {
+			if (++touch_on_count[touch_id] >= TOUCH_ON_DEBOUNCE)
+				touch_on[touch_id] = true;
+		}
+		else
+			touch_on_count[touch_id] = 0;
+	}
+	else if (calib_pres < TOUCH_PRES_OFF) {
+		touch_on[touch_id] = false;
+		touch_on_count[touch_id] = 0;
+	}
+	// pressure > 0 means touched downstream, keep the sign in line with the debounced state
+	s16 out_pres = touch_on[touch_id] ? maxi(calib_pres, 1) : mini(calib_pres, 0);
+
 	// save pressure to touch
-	cur_touch->pres = calib_pres;
-	// only save position if touching and not quickly releasing
-	if (calib_pres > 0 && calib_pres > prev_touch->pres - 128)
-		cur_touch->pos = calib_pos;
+	cur_touch->pres = out_pres;
+	// only update position if touching and not quickly releasing
+	if (out_pres > 0 && calib_pres > prev_touch->pres - 128) {
+		s32 target = (s32)calib_pos << 8;
+		s32 delta = target - touch_pos_fp[touch_id];
+		// new touch or big jump: take position directly
+		if (!was_on || abs(delta) > (TOUCH_POS_JUMP << 8))
+			touch_pos_fp[touch_id] = target;
+		else
+			touch_pos_fp[touch_id] +=
+			    delta >> (abs(delta) > (TOUCH_POS_FAST_BAND << 8) ? TOUCH_POS_FAST_SHIFT : TOUCH_POS_SLOW_SHIFT);
+		cur_touch->pos = clampi(touch_pos_fp[touch_id] >> 8, TOUCH_MIN_POS, TOUCH_MAX_POS);
+	}
 	// fast release or no touch, retain the previous position
 	else
 		cur_touch->pos = prev_touch->pos;
@@ -195,7 +307,8 @@ u8 read_touchstrips(void) {
 		if (HAL_TSC_GroupGetStatus(&htsc, group_id) != TSC_GROUP_COMPLETED)
 			return 255; // give TSC a tick to catch up
 		// if so, save sensor value (resulting range 0 - 65027)
-		u16 value = sensor_val[sensor_id] = (1 << 23) / maxi(129, HAL_TSC_GroupGetValue(&htsc, group_id));
+		u16 raw = (1 << 23) / maxi(129, HAL_TSC_GroupGetValue(&htsc, group_id));
+		u16 value = sensor_val[sensor_id] = filter_sensor(sensor_id, raw);
 		// keep track of lifetime min/max values
 		if (calib_mode && value > sensor_max[sensor_id])
 			sensor_max[sensor_id] = value;
@@ -215,6 +328,8 @@ u8 read_touchstrips(void) {
 		read_phase++;
 		if (read_phase == READ_PHASES) {
 			touch_frame = (touch_frame + 1) & 7;
+			if (baseline_init_frames)
+				baseline_init_frames--;
 			read_phase = 0;
 			reading_id = 0;
 			group_id = reading_group[reading_id];
@@ -342,7 +457,10 @@ u8 read_touchstrips(void) {
 		reading_id = 0;
 		group_id = reading_group[reading_id];
 		sensor_id = reading_sensor[reading_id];
-		phase_read_mask = 0b111; // the first three phases are always executed
+		// the first three phases are always executed, all phases while the baseline is being learned
+		if (baseline_init_frames)
+			baseline_init_frames--;
+		phase_read_mask = baseline_init_frames ? 0xffff : 0b111;
 	}
 
 	// catch up with any phases we might have missed
@@ -417,8 +535,9 @@ void touch_calib(FlashCalibType flash_calib_type) {
 			// position
 			s16 raw_pos = sensor_reading_position(read_id);
 			// pressure is quite stable => update calibration state
-			if (raw_pres > 1200 && raw_pres > prev_raw_pres - pres_band / 2 && raw_pres < prev_raw_pres + pres_band) {
-				float weight = (raw_pres - 1200.f) / 1000.f;
+			if (raw_pres > TOUCH_CALIB_MIN_PRES && raw_pres > prev_raw_pres - pres_band / 2
+			    && raw_pres < prev_raw_pres + pres_band) {
+				float weight = (raw_pres - (float)TOUCH_CALIB_MIN_PRES) / TOUCH_CALIB_WEIGHT_RANGE;
 				float change = abs(prev_raw_pres - raw_pres) * (1.f / 250.f);
 				weight *= maxf(0.f, 1.f - change);
 				weight = minf(weight, 1.f);
@@ -440,7 +559,7 @@ void touch_calib(FlashCalibType flash_calib_type) {
 			    || reading_calib[read_id2].weight[pad] < 4.f)
 				continue;
 			// pressed finger => pulse led
-			if (raw_pres > 900)
+			if (raw_pres > TOUCH_CALIB_RELEASE_PRES)
 				ready_mask |= 1 << read_id;
 			// lifted finger => save calib data and move to next pad
 			else {

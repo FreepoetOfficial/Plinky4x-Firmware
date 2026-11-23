@@ -25,6 +25,7 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #define FLASH_LATENCY_5 FLASH_LATENCY_4 // WOOHAHAHAHAH
+#include "hardware/touch_tuning.h"
 #include "hardware/touchstrips.h"
 #include <stdlib.h>
 #include <string.h>
@@ -872,10 +873,10 @@ static void MX_TSC_Init(void) {
 	/** Configure the TSC peripheral
 	 */
 	htsc.Instance = TSC;
-	htsc.Init.CTPulseHighLength = TSC_CTPH_7CYCLES;
-	htsc.Init.CTPulseLowLength = TSC_CTPL_7CYCLES;
-	htsc.Init.SpreadSpectrum = DISABLE;
-	htsc.Init.SpreadSpectrumDeviation = 32;
+	htsc.Init.CTPulseHighLength = TOUCH_TSC_CT_PULSE_HIGH;
+	htsc.Init.CTPulseLowLength = TOUCH_TSC_CT_PULSE_LOW;
+	htsc.Init.SpreadSpectrum = TOUCH_TSC_SPREAD_SPECTRUM;
+	htsc.Init.SpreadSpectrumDeviation = TOUCH_TSC_SPREAD_DEVIATION;
 	htsc.Init.SpreadSpectrumPrescaler = TSC_SS_PRESC_DIV1;
 	htsc.Init.PulseGeneratorPrescaler = TSC_PG_PRESC_DIV2;
 	htsc.Init.MaxCountValue = TSC_MCV_16383;

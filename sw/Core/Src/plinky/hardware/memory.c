@@ -12,6 +12,7 @@
 
 // cleanup
 #include "adc_dac.h"
+#include "touch_tuning.h"
 #include "touchstrips.h"
 // -- cleanup
 
@@ -24,6 +25,12 @@
 #define FOOTER_VERSION 2
 #define CALIB_PAGE 255
 #define MAGIC ((u64)0xf00dcafe473ff02a)
+// position in the calib page of the marker that tells which touch processing the touch calibration was made with
+#define TOUCH_CALIB_MAGIC_IDX 254
+_Static_assert(1 + (sizeof(TouchCalibData) * NUM_TOUCH_READINGS + 7) / 8
+                       + (sizeof(ADC_DAC_Calib) * NUM_ADC_DAC_ITEMS + 7) / 8
+                   <= TOUCH_CALIB_MAGIC_IDX,
+               "calib data overlaps touch calib marker");
 #define NUM_RAM_ITEMS (NUM_PRESETS + NUM_PATTERNS + NUM_SAMPLES)
 #define SHOW_RECENT_DURATION 1000 // ms
 
@@ -993,9 +1000,9 @@ FlashCalibType flash_read_calib(void) {
 	volatile u64* flash = (volatile u64*)FLASH_PAGE_PTR(CALIB_PAGE);
 	if (!(flash[0] == MAGIC && flash[255] == ~MAGIC))
 		return FLASH_CALIB_NONE;
-	// read touch calibration data
+	// read touch calibration data, only if it was made with the current touch processing
 	volatile u64* src = flash + 1;
-	if (*src != ~(u64)(0)) {
+	if (*src != ~(u64)(0) && flash[TOUCH_CALIB_MAGIC_IDX] == TOUCH_CALIB_MAGIC) {
 		flash_calib_type |= FLASH_CALIB_TOUCH;
 		memcpy(touch_calib_ptr(), (u64*)src, sizeof(TouchCalibData) * NUM_TOUCH_READINGS);
 	}
@@ -1021,6 +1028,8 @@ void flash_write_calib(FlashCalibType flash_calib_type) {
 	dst += (sizeof(TouchCalibData) * NUM_TOUCH_READINGS + 7) / 8;
 	if (flash_calib_type & FLASH_CALIB_ADC_DAC)
 		flash_write_block(dst, adc_dac_calib_ptr(), sizeof(ADC_DAC_Calib) * NUM_ADC_DAC_ITEMS);
+	if (flash_calib_type & FLASH_CALIB_TOUCH)
+		HAL_FLASH_Program(FLASH_TYPEPROGRAM_DOUBLEWORD, (u32)(flash + TOUCH_CALIB_MAGIC_IDX), TOUCH_CALIB_MAGIC);
 	HAL_FLASH_Program(FLASH_TYPEPROGRAM_DOUBLEWORD, (u32)(flash + 255), ~MAGIC);
 	HAL_FLASH_Lock();
 }
