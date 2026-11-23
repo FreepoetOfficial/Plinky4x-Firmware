@@ -67,6 +67,9 @@
 #define TOUCH_POS_FAST_BAND 64
 #define TOUCH_POS_FAST_SHIFT 1
 #define TOUCH_POS_SLOW_SHIFT 2
+// pad hysteresis: a held finger only switches to the neighbouring pad (= note) after moving this far past the pad
+// boundary. 256 is one pad, on plinky4x one pad is ~25.6 mm, so 64 is ~6 mm. 0 disables it
+#define TOUCH_PAD_HYST 64
 
 // == CALIBRATION == //
 

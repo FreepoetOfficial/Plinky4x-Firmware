@@ -31,6 +31,7 @@ static u8 baseline_init_frames = TOUCH_BASELINE_INIT_FRAMES; // frames left in w
 static bool touch_on[NUM_TOUCHSTRIPS];     // debounced touch state, with hysteresis
 static u8 touch_on_count[NUM_TOUCHSTRIPS]; // consecutive readings above TOUCH_PRES_ON
 static s32 touch_pos_fp[NUM_TOUCHSTRIPS];  // smoothed position, << 8
+static u8 touch_pad[NUM_TOUCHSTRIPS];      // pad the held finger is on, for pad hysteresis
 
 static bool tsc_started = false;
 static u8 read_this_frame = 0; // has touch (0 - 7) been read this touch_frame? bitmask
@@ -263,7 +264,20 @@ static void process_reading(u8 reading_id) {
 		else
 			touch_pos_fp[touch_id] +=
 			    delta >> (abs(delta) > (TOUCH_POS_FAST_BAND << 8) ? TOUCH_POS_FAST_SHIFT : TOUCH_POS_SLOW_SHIFT);
-		cur_touch->pos = clampi(touch_pos_fp[touch_id] >> 8, TOUCH_MIN_POS, TOUCH_MAX_POS);
+		s32 pos = clampi(touch_pos_fp[touch_id] >> 8, TOUCH_MIN_POS, TOUCH_MAX_POS);
+		// pad hysteresis: while held, a finger rocking near a pad boundary stays on its pad (and note) until it moves
+		// clearly into the neighbouring pad
+		if (!was_on)
+			touch_pad[touch_id] = pos >> 8;
+		else {
+			s32 pad_lo = touch_pad[touch_id] * 256;
+			s32 pad_hi = pad_lo + 255;
+			if (pos > pad_hi + TOUCH_PAD_HYST || pos < pad_lo - TOUCH_PAD_HYST)
+				touch_pad[touch_id] = pos >> 8;
+			else
+				pos = clampi(pos, pad_lo, pad_hi);
+		}
+		cur_touch->pos = pos;
 	}
 	// fast release or no touch, retain the previous position
 	else
