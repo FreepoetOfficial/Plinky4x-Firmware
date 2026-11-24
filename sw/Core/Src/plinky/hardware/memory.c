@@ -498,16 +498,18 @@ void init_memory(void) {
 
 	// update presets
 	u8 presets_updated = 0;
-	Preset preset;
+	// cur_preset is not loaded yet, so it is used as scratch space here instead of a 1.5KB local - the stack is too
+	// small for that while the audio interrupt runs on top of it (plinky4x)
+	Preset* preset = &cur_preset;
 	for (u8 preset_id = 0; preset_id < NUM_PRESETS; preset_id++) {
 		// load preset
 		FlashPage* fp = LATEST_FLASH_PTR(preset_id);
 		if (fp->footer.idx == preset_id && fp->footer.version == FOOTER_VERSION) {
-			memcpy(&preset, (Preset*)fp, sizeof(Preset));
+			memcpy(preset, (Preset*)fp, sizeof(Preset));
 			// update preset
-			if (update_preset(&preset)) {
+			if (update_preset(preset)) {
 				// save updated preset
-				flash_write_page(preset_id, &preset);
+				flash_write_page(preset_id, preset);
 				presets_updated++;
 			}
 		}
@@ -719,7 +721,9 @@ void revert_presets(void) {
 	oled_flip();
 	HAL_Delay(2000);
 
-	Preset preset;
+	// cur_preset is used as scratch space instead of a 1.5KB local, the stack is too small for that (plinky4x). this
+	// function never returns (plinky has to be power cycled), so the floating preset is never saved from here
+	Preset* preset = &cur_preset;
 	for (u8 preset_id = 0; preset_id < NUM_PRESETS; preset_id++) {
 		// visuals
 		oled_clear();
@@ -731,11 +735,11 @@ void revert_presets(void) {
 		// load preset
 		FlashPage* fp = LATEST_FLASH_PTR(preset_id);
 		if (fp->footer.idx == preset_id && fp->footer.version == FOOTER_VERSION) {
-			memcpy(&preset, (Preset*)fp, sizeof(Preset));
+			memcpy(preset, (Preset*)fp, sizeof(Preset));
 			// revert preset
-			revert_preset(&preset);
+			revert_preset(preset);
 			// save reverted preset
-			flash_write_page(preset_id, &preset);
+			flash_write_page(preset_id, preset);
 		}
 	}
 

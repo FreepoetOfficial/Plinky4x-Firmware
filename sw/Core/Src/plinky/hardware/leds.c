@@ -68,41 +68,42 @@ void init_leds(void) {
 void leds_update(void) {
 	GPIOD->MODER &= OUTPUT_DISABLE_BITS; // disable all outputs
 
-	// global brightness (plinky4x), 10% - 100% in steps of 10%
-	const u16 scale = (256 * (LED_DIM_STEPS - mini(sys_params.led_dim, LED_DIM_STEPS - 1))) / LED_DIM_STEPS;
-	u16 col[PADS_PER_STRIP];
-	for (u8 i = 0; i < PADS_PER_STRIP; i++)
-		col[i] = (leds[active_column][i] * scale) >> 8;
+	const u8* col = leds[active_column];
+	// global brightness (plinky4x), 10% - 100% in steps of 10%. this runs in the audio interrupt with very little
+	// stack to spare, so no local buffers here
+	const u32 scale = (256 * (LED_DIM_STEPS - mini(sys_params.led_dim, LED_DIM_STEPS - 1))) / LED_DIM_STEPS;
+#define LED(i) ((col[i] * scale) >> 8)
 	// odd frames
 	if (active_column & 1) {
 		GPIOD->BSRR = RESET_ALL_PINS_BITS;
 
-		P1 = col[0];
-		P2 = col[1] ^ 0x1FF;
-		P3 = col[2];
-		P4 = col[3] ^ 0x1FF;
-		P5 = col[4];
-		P6 = col[5] ^ 0x1FF;
-		P7 = col[6];
-		P8 = col[7] ^ 0x1FF;
+		P1 = LED(0);
+		P2 = LED(1) ^ 0x1FF;
+		P3 = LED(2);
+		P4 = LED(3) ^ 0x1FF;
+		P5 = LED(4);
+		P6 = LED(5) ^ 0x1FF;
+		P7 = LED(6);
+		P8 = LED(7) ^ 0x1FF;
 	}
 	// even frames
 	else {
 		GPIOD->BSRR = SET_ALL_PINS_BITS;
 
-		P1 = col[0] ^ 0x1FF;
-		P2 = col[1];
-		P3 = col[2] ^ 0x1FF;
-		P4 = col[3];
-		P5 = col[4] ^ 0x1FF;
-		P6 = col[5];
-		P7 = col[6] ^ 0x1FF;
-		P8 = col[7];
+		P1 = LED(0) ^ 0x1FF;
+		P2 = LED(1);
+		P3 = LED(2) ^ 0x1FF;
+		P4 = LED(3);
+		P5 = LED(4) ^ 0x1FF;
+		P6 = LED(5);
+		P7 = LED(6) ^ 0x1FF;
+		P8 = LED(7);
 	}
 
 	GPIOD->MODER |= OutputEnableBits[active_column >> 1]; // activate column
 
 	active_column = (active_column + 1) % 10; // next column
+#undef LED
 }
 
 void leds_bootswish(void) {

@@ -19,9 +19,6 @@ u8 touch_frame = 0; // frame counter for touch reading loop
 
 static Touch touches[NUM_TOUCHSTRIPS][NUM_TOUCH_FRAMES]; // the touches
 static u16 sensor_val[2 * NUM_TOUCH_READINGS];           // current filtered value (range 0 - 65027)
-static u16 sensor_min[2 * NUM_TOUCH_READINGS];           // lifetime low
-static u16 sensor_max[2 * NUM_TOUCH_READINGS];           // lifetime high
-static u16 sensor_base[2 * NUM_TOUCH_READINGS];          // no-touch level
 static u32 sensor_base_fp[2 * NUM_TOUCH_READINGS];       // no-touch level, 16.16 fixed point
 static u32 sensor_smooth_fp[2 * NUM_TOUCH_READINGS];     // low-passed value, 16.16 fixed point
 static u16 sensor_hist[2 * NUM_TOUCH_READINGS][2];       // previous two raw values for the median filter
@@ -40,12 +37,9 @@ static u8 read_this_frame = 0; // has touch (0 - 7) been read this touch_frame? 
 
 #define A_VAL(reading_id) (sensor_val[reading_id * 2])
 #define B_VAL(reading_id) (sensor_val[reading_id * 2 + 1])
-#define A_MIN(reading_id) (sensor_min[reading_id * 2])
-#define B_MIN(reading_id) (sensor_min[reading_id * 2 + 1])
-#define A_MAX(reading_id) (sensor_max[reading_id * 2])
-#define B_MAX(reading_id) (sensor_max[reading_id * 2 + 1])
-#define A_BASE(reading_id) (sensor_base[reading_id * 2])
-#define B_BASE(reading_id) (sensor_base[reading_id * 2 + 1])
+// no-touch level, integer part (sensor_min, sensor_max and a separate sensor_base were dropped to save ram)
+#define A_BASE(reading_id) ((u16)(sensor_base_fp[reading_id * 2] >> 16))
+#define B_BASE(reading_id) ((u16)(sensor_base_fp[reading_id * 2 + 1] >> 16))
 #define A_DIFF(reading_id) maxi(A_VAL(reading_id) - A_BASE(reading_id), 0)
 #define B_DIFF(reading_id) maxi(B_VAL(reading_id) - B_BASE(reading_id), 0)
 #define IS_TOUCH(reading_id) (A_DIFF(reading_id) + B_DIFF(reading_id) > TOUCH_THRESHOLD)
@@ -61,9 +55,6 @@ static void setup_tsc(u8 read_phase) {
 
 void init_touchstrips(void) {
 	memset(sensor_val, 0, sizeof(sensor_val));
-	memset(sensor_min, -1, sizeof(sensor_min));
-	memset(sensor_max, 0, sizeof(sensor_max));
-	memset(sensor_base, -1, sizeof(sensor_base));
 	memset(sensor_base_fp, -1, sizeof(sensor_base_fp));
 	memset(sensor_num_reads, 0, sizeof(sensor_num_reads));
 	baseline_init_frames = TOUCH_BASELINE_INIT_FRAMES;
@@ -161,7 +152,6 @@ static u16 filter_sensor(u8 sensor_id, u16 raw) {
 		if (!touch_on[touch_id] && !near)
 			sensor_base_fp[sensor_id] += (value_fp - sensor_base_fp[sensor_id]) >> TOUCH_BASELINE_UP_SHIFT;
 	}
-	sensor_base[sensor_id] = sensor_base_fp[sensor_id] >> 16;
 
 	return value;
 }
@@ -322,12 +312,7 @@ u8 read_touchstrips(void) {
 			return 255; // give TSC a tick to catch up
 		// if so, save sensor value (resulting range 0 - 65027)
 		u16 raw = (1 << 23) / maxi(129, HAL_TSC_GroupGetValue(&htsc, group_id));
-		u16 value = sensor_val[sensor_id] = filter_sensor(sensor_id, raw);
-		// keep track of lifetime min/max values
-		if (calib_mode && value > sensor_max[sensor_id])
-			sensor_max[sensor_id] = value;
-		if (value < sensor_min[sensor_id])
-			sensor_min[sensor_id] = value;
+		sensor_val[sensor_id] = filter_sensor(sensor_id, raw);
 		// move to next reading
 		reading_id++;
 		group_id = reading_group[reading_id];
