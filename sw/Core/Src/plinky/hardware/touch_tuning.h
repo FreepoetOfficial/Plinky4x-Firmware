@@ -73,10 +73,13 @@
 
 // == CALIBRATION == //
 
-// thresholds (raw pressure, sum of both sensor diffs) used by the calibration routine
-#define TOUCH_CALIB_MIN_PRES 1200   // readings below this are not used for calibration
-#define TOUCH_CALIB_WEIGHT_RANGE 1000.f
-#define TOUCH_CALIB_RELEASE_PRES 900 // below this the finger counts as lifted and the pad is saved
+// thresholds (raw pressure, sum of both sensor diffs) used by the calibration routine. the original values
+// (1200 / 1000 / 900) assume the signal of the small plinky, a weaker finger signal on a plinky4x (thicker panel,
+// air gap) never got a pad accepted and calibration hung. a pad is accepted once a stable press reaches about
+// TOUCH_CALIB_MIN_PRES + 0.63 * TOUCH_CALIB_WEIGHT_RANGE, the pressed value is shown on screen during calibration
+#define TOUCH_CALIB_MIN_PRES 700    // readings below this are not used for calibration
+#define TOUCH_CALIB_WEIGHT_RANGE 700.f
+#define TOUCH_CALIB_RELEASE_PRES 500 // below this the finger counts as lifted and the pad is saved
 
 // stored touch calibration is only used if it was made with this firmware's touch processing. calibration from the
 // original firmware or with a different TOUCH_POS_FROM_DIFF setting is ignored and recalibration starts on boot

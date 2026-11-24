@@ -497,6 +497,18 @@ void touch_calib(FlashCalibType flash_calib_type) {
 	char help_text[64] = "slowly/evenly press lit pads\ntake care, be accurate";
 	u8 refresh_counter = 0;
 	bool blink = false;
+	u16 peak_pres = 0; // strongest press since the last screen update, shown as a diagnostic
+
+	// relearn the no-touch baseline now that the user is reading the screen, a baseline learned while a hand was
+	// near the strips (or before the sensors settled) would keep the pads from ever counting as released
+	baseline_init_frames = TOUCH_BASELINE_INIT_FRAMES;
+	memset(sensor_base_fp, -1, sizeof(sensor_base_fp));
+	oled_clear();
+	draw_str(0, 0, F_16, "Calibration");
+	draw_str(0, 16, F_8, "don't touch the pads...");
+	oled_flip();
+	while (baseline_init_frames)
+		__asm__ volatile("" ::: "memory");
 
 	do {
 		// show text on display
@@ -506,6 +518,13 @@ void touch_calib(FlashCalibType flash_calib_type) {
 			oled_clear();
 			fdraw_str(0, 0, F_16, "Calibration%c", blink ? '!' : ' ');
 			draw_str(0, 16, F_8, help_text);
+			// diagnostics: pads done, and how strong the current press is (needs ~1150 to be accepted)
+			u8 pads_done = 0;
+			for (u8 strip = 0; strip < NUM_TOUCHSTRIPS; ++strip)
+				pads_done += PADS_PER_STRIP - 1 - cur_pad[strip];
+			fdraw_str(-OLED_WIDTH, 0, F_8, "%d/72", pads_done);
+			fdraw_str(-OLED_WIDTH, 8, F_8, "p%d", peak_pres);
+			peak_pres = 0;
 			oled_flip();
 		}
 		else
@@ -528,6 +547,8 @@ void touch_calib(FlashCalibType flash_calib_type) {
 			}
 			// pressure
 			u16 raw_pres = sensor_reading_pressure(read_id);
+			if (read_id < NUM_TOUCHSTRIPS && raw_pres > peak_pres)
+				peak_pres = raw_pres;
 			u16 prev_raw_pres = raw_pres_1back[read_id];
 			raw_pres_1back[read_id] = raw_pres;
 			u16 pres_band = raw_pres / 20;
