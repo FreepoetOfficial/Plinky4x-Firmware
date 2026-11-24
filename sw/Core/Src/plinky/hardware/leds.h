@@ -7,6 +7,9 @@
 // Function pads are on column 8
 // Function pads are numbered 0-7, left-to-right (Plinky) or top-to-bottom (Plinky+)
 
+// number of brightness settings, sys_params.led_dim runs from 0 (100%) to LED_DIM_STEPS - 1 (10%)
+#define LED_DIM_STEPS 10
+
 extern u8 leds[NUM_TOUCHSTRIPS][PADS_PER_STRIP];
 
 void init_leds(void);

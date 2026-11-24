@@ -19,6 +19,7 @@ typedef enum Item {
 	// system
 	I_ACCEL_SENS = S_SYSTEM * 8,
 	I_ENC_DIR,
+	I_LED_BRIGHT,
 	// midi
 	I_MIDI_IN_CH = S_MIDI * 8,
 	I_MIDI_OUT_CH,
@@ -36,6 +37,7 @@ typedef enum Item {
 const static u8 num_options[NUM_ITEMS] = {
     [I_ACCEL_SENS] = 201,
     [I_ENC_DIR] = 2,
+    [I_LED_BRIGHT] = LED_DIM_STEPS,
     [I_MIDI_IN_CH] = 16,
     [I_MIDI_OUT_CH] = 16,
     [I_CV_QUANT] = NUM_CV_QUANT_TYPES,
@@ -56,6 +58,7 @@ const static char* item_name[NUM_ITEMS] = {
     [I_ACCEL_SENS] = "Acc sens",     [I_ENC_DIR] = "Enc dir",   [I_MIDI_IN_CH] = "In channel",
     [I_MIDI_OUT_CH] = "Out channel", [I_CV_QUANT] = "Quant",    [I_REBOOT] = "Reboot",
     [I_TOUCH_CALIB] = "Touch Calib", [I_CV_CALIB] = "CV Calib", [I_OG_PRESETS] = "OG Presets",
+    [I_LED_BRIGHT] = "LED bright",
 };
 
 static Item cur_item = 0;
@@ -76,6 +79,10 @@ static void select_item(Item item, bool force) {
 		break;
 	case I_ENC_DIR:
 		cur_value = sys_params.reverse_encoder;
+		break;
+	case I_LED_BRIGHT:
+		// shown as brightness, stored as dimming
+		cur_value = LED_DIM_STEPS - 1 - sys_params.led_dim;
 		break;
 	case I_MIDI_IN_CH:
 		cur_value = sys_params.midi_in_chan;
@@ -99,6 +106,9 @@ static void save_value(u8 value) {
 		break;
 	case I_ENC_DIR:
 		set_sys_param(SYS_REVERSE_ENCODER, value);
+		break;
+	case I_LED_BRIGHT:
+		set_sys_param(SYS_LED_DIM, LED_DIM_STEPS - 1 - value);
 		break;
 	case I_MIDI_IN_CH:
 		set_sys_param(SYS_MIDI_IN_CHAN, value);
@@ -215,6 +225,9 @@ static const char* get_param_str(Item item, u8 value, char* val_buf) {
 		return val_buf;
 	case I_ENC_DIR:
 		return value ? "Rvrse" : "Normal";
+	case I_LED_BRIGHT:
+		sprintf(val_buf, "%d%%", (value + 1) * 100 / LED_DIM_STEPS);
+		return val_buf;
 	// 1-based
 	case I_MIDI_IN_CH:
 	case I_MIDI_OUT_CH:

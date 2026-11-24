@@ -210,6 +210,9 @@ void set_sys_param(SysParam param, u16 value) {
 		break;
 	case SYS_PATTERN_ALIGNED:
 		saved_value = sys_params.pattern_aligned;
+		break;
+	case SYS_LED_DIM:
+		saved_value = sys_params.led_dim;
 	}
 	if (value == saved_value)
 		return;
@@ -241,6 +244,9 @@ void set_sys_param(SysParam param, u16 value) {
 		break;
 	case SYS_PATTERN_ALIGNED:
 		sys_params.pattern_aligned = value;
+		break;
+	case SYS_LED_DIM:
+		sys_params.led_dim = value;
 		break;
 	}
 	log_ram_edit(SEG_SYS_PARAMS);

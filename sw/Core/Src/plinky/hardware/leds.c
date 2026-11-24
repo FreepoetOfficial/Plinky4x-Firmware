@@ -1,4 +1,5 @@
 #include "leds.h"
+#include "memory.h"
 
 // One capture/compare register per row
 #define P1 TIM1->CCR1
@@ -67,7 +68,11 @@ void init_leds(void) {
 void leds_update(void) {
 	GPIOD->MODER &= OUTPUT_DISABLE_BITS; // disable all outputs
 
-	const u8* col = leds[active_column];
+	// global brightness (plinky4x), 10% - 100% in steps of 10%
+	const u16 scale = (256 * (LED_DIM_STEPS - mini(sys_params.led_dim, LED_DIM_STEPS - 1))) / LED_DIM_STEPS;
+	u16 col[PADS_PER_STRIP];
+	for (u8 i = 0; i < PADS_PER_STRIP; i++)
+		col[i] = (leds[active_column][i] * scale) >> 8;
 	// odd frames
 	if (active_column & 1) {
 		GPIOD->BSRR = RESET_ALL_PINS_BITS;
