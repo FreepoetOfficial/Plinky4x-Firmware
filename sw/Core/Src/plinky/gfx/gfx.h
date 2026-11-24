@@ -11,6 +11,7 @@ extern u8 gfx_text_color; // 0 = black, 1 = white, 2 = upper shadow, 3 = lower s
 
 void init_gfx(void);
 void draw_logo(void);
+const u8* get_plinky_logo(void); // plain plinky logo without the 0x40 prefix
 
 void put_pixel(int x, int y, int c);
 void vline(int x1, int y1, int y2, int c);

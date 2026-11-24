@@ -11,6 +11,11 @@ void draw_logo(void) {
 	oled_flip_with_buffer(hw_version == HW_PLINKY ? plinky_logo : plinky_plus_logo);
 }
 
+// the logo arrays live in ram, hand out a pointer instead of including them in a second file
+const u8* get_plinky_logo(void) {
+	return plinky_logo + 1;
+}
+
 // BASICS
 
 void put_pixel(int x, int y, int c) {

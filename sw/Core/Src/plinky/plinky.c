@@ -1,4 +1,5 @@
 #include "plinky.h"
+#include "gfx/boot_anim.h"
 #include "gfx/gfx.h"
 #include "hardware/accelerometer.h"
 #include "hardware/adc_dac.h"
@@ -93,8 +94,7 @@ static void launch_calib(u8 phase) {
 		if (knob_b_delta > 4096)
 			cv_calib();
 		if (knob_a_delta > 4096 || knob_b_delta > 4096) {
-			draw_logo();
-			leds_bootswish();
+			boot_animation();
 		}
 		break;
 	}
@@ -115,7 +115,7 @@ void plinky_init(void) {
 	init_leds();
 	init_memory();
 	launch_calib(0);
-	leds_bootswish();
+	boot_animation();
 	launch_calib(1);
 	init_encoder();
 }

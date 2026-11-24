@@ -69,6 +69,7 @@ SRCS = \
 	../Core/Src/plinky/usb/usb.c \
 	../Core/Src/plinky/usb/web_editor.c \
 	../Core/Src/plinky/gfx/gfx.c \
+	../Core/Src/plinky/gfx/boot_anim.c \
 	../Core/Src/plinky/gfx/oled/oled.c \
 	../Core/Src/main.c \
 	../Core/Src/lis2dh12_reg.c \
