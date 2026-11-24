@@ -125,13 +125,17 @@ void generate_oscs(u8 string_id, Voice* voice) {
 		++s_touch_sort;
 	}
 
-	// these are saving respectively the lowest and highest string that are pressed
-	if (!got_low_pitch) {
-		low_string_pitch = summed_pitch;
-		got_low_pitch = true;
+	// these are saving respectively the lowest and highest string that are pressed - only strings that are actually
+	// touched count, otherwise the last string always won and the oled showed the same note for every touch (plinky4x
+	// fix, the original plinky firmware had the same check)
+	if (string_touched & mask) {
+		if (!got_low_pitch) {
+			low_string_pitch = summed_pitch;
+			got_low_pitch = true;
+		}
+		high_string_pitch = summed_pitch;
+		got_high_pitch = true;
 	}
-	high_string_pitch = summed_pitch;
-	got_high_pitch = true;
 	// the outgoing midi note is generated from oscillator pitch
 	set_midi_goal_note(string_id, quad_pitch_to_midi_note(summed_pitch));
 }
