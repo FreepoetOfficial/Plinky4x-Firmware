@@ -8,6 +8,12 @@ Everything that is not listed below behaves exactly like Plinky_LPE v0.4.0. Its 
 
 ![boot animation preview](imgs/plinky4x-boot-animation.gif)
 
+## Where to buy
+
+Available from the FREEPOET store:
+
+- [Plinky 4X](https://freepoet.co.uk/products/plinky-4x)
+
 ## Binary
 
 - [builds/Plinky4x-LPE-0.4.0-touch7.uf2](builds/Plinky4x-LPE-0.4.0-touch7.uf2): drag-and-drop update
