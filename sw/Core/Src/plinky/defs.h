@@ -187,8 +187,9 @@ typedef struct SysParams {
 	u8 reverse_encoder : 1;
 	u8 preset_aligned : 1;  // is cur_preset identical to preset[preset_id]?
 	u8 pattern_aligned : 1; // is cur_pattern_qtr identical to pattern[preset.params[P_PATTERN]]?
-	u8 led_dim; // plinky4x: led brightness, 0 = 100%, each step 10% darker
-	u8 pad[16 - 7];
+	u8 led_dim;  // plinky4x: led brightness, 0 = 100%, each step 10% darker
+	u8 oled_dim; // plinky4x: screen brightness, 0 = 100% (original contrast), each step darker
+	u8 pad[16 - 8];
 	u8 version;
 } SysParams;
 
@@ -359,6 +360,7 @@ typedef enum SysParam {
 	SYS_PRESET_ALIGNED,
 	SYS_PATTERN_ALIGNED,
 	SYS_LED_DIM,
+	SYS_OLED_DIM,
 } SysParam;
 
 // PITCH

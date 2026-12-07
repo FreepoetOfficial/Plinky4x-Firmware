@@ -213,6 +213,10 @@ void set_sys_param(SysParam param, u16 value) {
 		break;
 	case SYS_LED_DIM:
 		saved_value = sys_params.led_dim;
+		break;
+	case SYS_OLED_DIM:
+		saved_value = sys_params.oled_dim;
+		break;
 	}
 	if (value == saved_value)
 		return;
@@ -247,6 +251,9 @@ void set_sys_param(SysParam param, u16 value) {
 		break;
 	case SYS_LED_DIM:
 		sys_params.led_dim = value;
+		break;
+	case SYS_OLED_DIM:
+		sys_params.oled_dim = value;
 		break;
 	}
 	log_ram_edit(SEG_SYS_PARAMS);

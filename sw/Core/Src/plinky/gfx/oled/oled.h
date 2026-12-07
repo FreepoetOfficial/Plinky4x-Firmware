@@ -1,6 +1,10 @@
 #pragma once
 #include "utils.h"
 
+// plinky4x: number of screen brightness settings, sys_params.oled_dim runs from 0 (original brightness) to
+// OLED_DIM_STEPS - 1 (darkest)
+#define OLED_DIM_STEPS 10
+
 u8* oled_buffer(void);
 void oled_init(void);
 void oled_clear(void);
