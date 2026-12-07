@@ -292,6 +292,15 @@ void seq_try_rec_touch(u8 string_id, s16 pressure, s16 position, bool pres_incre
 	static u8 string_recording = 0;           // are we recording on string? bitmask
 	static u8 substep_recorded = 0;           // has string recorded this substep? bitmask
 	static u8 record_to_substep[NUM_STRINGS]; // remembers for each string where they were writing
+	static u8 string_held = 0;                // touch started with rising pressure and is still down (plinky4x)
+
+	// track held touches even when not recording, so a held note keeps recording after its attack: the smoothed
+	// plinky4x touch pressure stops rising right after the attack, which made recorded notes very short
+	u8 held_mask = 1 << string_id;
+	if (pressure <= 0)
+		string_held &= ~held_mask;
+	else if (pres_increasing)
+		string_held |= held_mask;
 
 	// not recording => exit
 	if (!seq_flags.recording || pattern_outdated())
@@ -335,11 +344,12 @@ void seq_try_rec_touch(u8 string_id, s16 pressure, s16 position, bool pres_incre
 
 	// holding clear sets the pressure to zero, which effectively clears the sequencer at this point
 	bool holding_clear = function_pressed == FN_CLEAR;
-	u8 seq_pres = holding_clear ? 0 : pres_compress(pressure);
+	// any touch that sounds must record: light touches used to compress to zero pressure and got lost (plinky4x)
+	u8 seq_pres = holding_clear ? 0 : pressure > 0 ? maxi(pres_compress(pressure), 1) : 0;
 	u8 seq_pos = holding_clear ? 0 : pos_compress(position);
 
 	// are we touching something to record?
-	if ((seq_pres > 0 && pres_increasing) || holding_clear) {
+	if ((seq_pres > 0 && (pres_increasing || (string_held & mask))) || holding_clear) {
 		// live recording => just record over whatever substep we are currently on
 		if (seq_flags.playing)
 			rec_substep(string_step, substep, seq_pres, seq_pos);

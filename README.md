@@ -16,8 +16,8 @@ Available from the FREEPOET store:
 
 ## Binary
 
-- [builds/Plinky4x-LPE-0.4.0-touch7.uf2](builds/Plinky4x-LPE-0.4.0-touch7.uf2): drag-and-drop update
-- [builds/Plinky4x-LPE-0.4.0-touch7.bin](builds/Plinky4x-LPE-0.4.0-touch7.bin): application only, load at `0x08010000` (e.g. with STM32CubeProgrammer)
+- [builds/Plinky4x-LPE-0.4.0-touch8.uf2](builds/Plinky4x-LPE-0.4.0-touch8.uf2): drag-and-drop update
+- [builds/Plinky4x-LPE-0.4.0-touch8.bin](builds/Plinky4x-LPE-0.4.0-touch8.bin): application only, load at `0x08010000` (e.g. with STM32CubeProgrammer)
 
 ### How to update
 
@@ -86,6 +86,13 @@ The animation runs on elapsed time, so a slow display only drops frames and neve
 ### 6. Stack overflow fix
 
 The STM32L476 build links only 32 KB of RAM for variables and the stack, and the audio interrupt shares that stack. Loading presets at startup put a 1.5 KB preset on the stack, which together with the new touch state overflowed it and froze the unit on the boot logo. Startup preset loading now uses the not-yet-used current preset buffer as scratch space (largest stack frame down from 1608 to 56 bytes), and the minimum stack size in the linker script was raised from `0x400` to `0x600`, so the link fails if RAM use grows into the space the stack really needs.
+
+### 7. Sequencer recording fix
+
+Customers reported that recorded notes were very short, or that nothing was recorded at all although the notes sounded while recording (`sw/Core/Src/plinky/synth/sequencer.c`):
+
+- Plinky_LPE only records a touch while its pressure is still rising. With the smoothed Plinky4x touch pressure that is only the first moment of a note, so held notes were cut short. A touch that started with rising pressure now keeps recording for as long as it is held, in live and in step recording.
+- Light touches whose pressure compressed to zero were played but not recorded. Every touch that sounds is now recorded with at least the minimum pressure.
 
 ## Building
 
