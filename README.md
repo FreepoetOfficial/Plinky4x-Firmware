@@ -68,6 +68,11 @@ All parameters are collected and documented in [`sw/Core/Src/plinky/hardware/tou
 
 New item **LED bright** in the System section of the settings menu: 10% to 100% in steps of 10%, default 100%, saved with the system settings. It scales the PWM duty cycle of all 72 panel LEDs, including the boot animation (`sw/Core/Src/plinky/hardware/leds.c`, `sw/Core/Src/plinky/ui/settings_menu.c`). The value is stored in a previously unused byte of the system settings, so existing settings stay valid.
 
+
+### 3b. Screen brightness setting (touch9)
+
+New item **Screen** in the System section of the settings menu, right after **LED bright**: 10% to 100% in 10 steps, default 100% (the original display setting), saved with the system settings. Because the SSD130x contrast register alone barely changes the visible brightness, the darker steps also lower the pre-charge period and the VCOMH level (`sw/Core/Src/plinky/gfx/oled/oled.c`). touch9 is built on touch7 and does not include the touch8 sequencer recording fix.
+
 ### 4. Displayed note and pitch CV fix
 
 The screen showed the same note name whichever pad was pressed (the sound was correct). When finding the highest and lowest active string, Plinky_LPE did not check whether a string is actually touched, so it always used the last string. The check from the original Plinky firmware is restored (`sw/Core/Src/plinky/synth/synth.c`). As a result, the **pitch hi / pitch lo** CV outputs now follow the highest and lowest strings that are actually pressed, instead of always strings 8 and 1.
